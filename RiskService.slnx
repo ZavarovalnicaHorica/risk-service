@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/RiskService/RiskService.csproj" />
+  </Folder>
+</Solution>
