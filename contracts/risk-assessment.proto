@@ -1,0 +1,52 @@
+syntax = "proto3";
+
+package horica.risk.v1;
+
+option csharp_namespace = "Horica.Risk.V1";
+
+service RiskAssessmentService {
+  rpc EvaluateRisk(EvaluateRiskRequest) returns (EvaluateRiskResponse);
+}
+
+message EvaluateRiskRequest {
+  string claim_id = 1;
+  int32 analysis_round = 2;
+  ClaimAmount amount = 3;
+  PolicyFacts policy = 4;
+  EvidenceFacts evidence = 5;
+}
+
+message ClaimAmount {
+  // Required and positive. The service currently accepts EUR in cents.
+  optional int64 amount_minor_units = 1;
+  string currency_code = 2;
+}
+
+message PolicyFacts {
+  // Both facts refer to the date of the incident.
+  optional bool policy_valid = 1;
+  optional bool covered = 2;
+}
+
+message EvidenceFacts {
+  optional bool evidence_present = 1;
+  optional bool documents_complete = 2;
+  optional bool evidence_verified = 3;
+}
+
+message RiskReason {
+  string code = 1;
+  string description = 2;
+}
+
+message EvaluateRiskResponse {
+  // A finite value in [0, 1] when an assessment is available.
+  optional double score = 1;
+  repeated RiskReason reasons = 2;
+  PolicyFacts policy = 3;
+  EvidenceFacts evidence = 4;
+  // Present for a calculated score.
+  optional string rules_version = 5;
+  // Advisory only. Claims owns the decision on the claim.
+  optional bool auto_eligible = 6;
+}
