@@ -17,7 +17,7 @@ message EvaluateRiskRequest {
 }
 
 message ClaimAmount {
-  // Required and positive. The service currently accepts EUR in cents.
+  // Required and positive. EUR amounts are whole cents, with no rounding here.
   optional int64 amount_minor_units = 1;
   string currency_code = 2;
 }
@@ -29,9 +29,16 @@ message PolicyFacts {
 }
 
 message EvidenceFacts {
+  // All three facts refer to the required evidence for this analysis round.
   optional bool evidence_present = 1;
   optional bool documents_complete = 2;
   optional bool evidence_verified = 3;
+}
+
+enum RiskRecommendation {
+  RISK_RECOMMENDATION_UNSPECIFIED = 0;
+  RISK_RECOMMENDATION_AUTO_ELIGIBLE = 1;
+  RISK_RECOMMENDATION_MANUAL_REVIEW = 2;
 }
 
 message RiskReason {
@@ -49,4 +56,8 @@ message EvaluateRiskResponse {
   optional string rules_version = 5;
   // Advisory only. Claims owns the decision on the claim.
   optional bool auto_eligible = 6;
+  // Exact score in hundredths, from 0 to 100. Absence means no exact score.
+  optional uint32 score_hundredths = 7;
+  // Advisory only. An unspecified recommendation conveys no approval.
+  RiskRecommendation recommendation = 8;
 }

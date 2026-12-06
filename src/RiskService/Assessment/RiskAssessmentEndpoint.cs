@@ -24,19 +24,6 @@ internal sealed class RiskAssessmentEndpoint : RiskAssessmentService.RiskAssessm
                 "Provide a positive amount in EUR cents."));
         }
 
-        return Task.FromResult(new EvaluateRiskResponse
-        {
-            Policy = request.Policy,
-            Evidence = request.Evidence,
-            AutoEligible = false,
-            Reasons =
-            {
-                new RiskReason
-                {
-                    Code = "ASSESSMENT_NOT_AVAILABLE",
-                    Description = "Risk scoring is not available."
-                }
-            }
-        });
+        return Task.FromResult(RiskAssessmentRules.Evaluate(request));
     }
 }
