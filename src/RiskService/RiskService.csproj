@@ -9,6 +9,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="RiskService.Tests" />
     <PackageReference Include="Grpc.AspNetCore" Version="2.71.0" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.15" PrivateAssets="all" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.4" />
     <Protobuf Include="../../contracts/risk-assessment.proto"
               ProtoRoot="../../contracts"
               GrpcServices="Server" />

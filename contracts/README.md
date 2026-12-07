@@ -4,14 +4,14 @@
 
 | Vhod | Pomen |
 | --- | --- |
-| `claim_id`, `analysis_round` | ID zahtevka in pozitivna številka kroga analize iz Claims. |
+| `claim_id`, `analysis_round` | ID zahtevka do 128 znakov in pozitivna številka kroga analize iz Claims. |
 | `amount` | Pozitiven `int64` v celih centih EUR. Znesek 300 EUR je `30000`, 300,01 EUR pa `30001`. Risk znesek primerja v centih brez dodatnega zaokroževanja. |
 | `policy` | Potrjeni veljavnost (`policy_valid`) in kritje (`covered`) na datum škode iz PolicyService. |
 | `evidence` | Prisotnost, popolnost in preverjenost zahtevanih dokazil za isti `analysis_round`. |
 
 Manjkajoče dejstvo pomeni neznan izid. Izrecni `false` pomeni, da pogoj ni izpolnjen. `optional` ohrani to razliko posamezno za vsako polje. Izpuščena celotna skupina ostane izpuščena tudi v odgovoru. [Prisotnost polj v Protobuf](https://protobuf.dev/programming-guides/field_presence/)
 
-Prazen ID, nepozitiven krog, manjkajoč ali nepozitiven znesek ter valuta zunaj trenutno podprtega `EUR` vrnejo gRPC status `INVALID_ARGUMENT`. Veljaven vhod vrne `OK`, oceno, stabilne kode razlogov z opisi, prejeta dejstva, `rules_version` in predlog obravnave. Odločitev o zahtevku ostane v Claims.
+Neveljaven ID, nepozitiven krog, manjkajoč ali nepozitiven znesek ter valuta zunaj trenutno podprtega `EUR` vrnejo gRPC status `INVALID_ARGUMENT`. Veljaven vhod po uspešnem zapisu v PostgreSQL vrne `OK`, oceno, stabilne kode razlogov z opisi, prejeta dejstva, `rules_version` in predlog obravnave. Odločitev o zahtevku ostane v Claims.
 
 ## Dokazila
 
@@ -66,9 +66,30 @@ RiskService sprejme klic `EvaluateRisk` prek TLS z glavo `Authorization: Bearer 
 
 Pri `RiskReviewRequired` Agent posreduje `REVIEW` s kodo napake in `riskScore: null`. Če ponovni klic za isti zahtevek odpove, pri tem priporočilu počisti tudi morebitno prejšnjo oceno. Pri veljavnem odzivu prenesi vsak razlog kot niz `CODE: opis`. Claims obdrži končno odločitev.
 
+## Shramba ocen v PostgreSQL
+
+RiskService uporablja svojo logično bazo PostgreSQL. Pred zagonom nastavi `ConnectionStrings__RiskDb` s povezavo do te baze. Iz korena repozitorija uporabi začetno migracijo z orodjem `dotnet-ef` 10.0.15. Začetna migracija pripravi prazno tabelo. V okolju za namestitev migracijo izvedi kot ločen korak. [Namestitev migracij EF Core](https://learn.microsoft.com/en-us/ef/core/managing-schemas/migrations/applying)
+
+```powershell
+dotnet ef database update --project .\src\RiskService\RiskService.csproj
+```
+
+Tabela `risk_assessments` hrani ID zahtevka, krog, uporabljeno različico pravil, upoštevana dejstva in znesek, oceno v stotinkah, `auto_eligible`, urejene razloge in čas prvega zapisa. Uporabljena različica pripada vsaki posamezni oceni. Pri spremembi vedenja pravil spremeni oznako različice.
+
+Ponovljeni ali sočasni klici z enakim zahtevkom, krogom, različico in vhodnimi dejstvi uporabijo isti zapis. Spremenjena dejstva, nov krog ali nova različica ustvarijo nov zapis. Izpuščena dejstva se ohranijo ločeno od `false`. Pri napaki hrambe `EvaluateRisk` vrne `UNAVAILABLE`, odjemalec pa zahteva ročni pregled brez ocene. [Obravnava konflikta pri zapisu PostgreSQL](https://www.postgresql.org/docs/17/sql-insert.html#SQL-ON-CONFLICT)
+
+Po lokalnem klicu lahko v `psql` razrešiš, katera pravila so ocenila vzorčni zahtevek.
+
+```sql
+SELECT analysis_round, rules_version, score_hundredths, auto_eligible, reasons, evaluated_at
+FROM risk_assessments
+WHERE claim_id = 'RISK-LOCAL-001'
+ORDER BY analysis_round, evaluated_at, id;
+```
+
 ## Lokalni primer
 
-Ukaze izvedi v PowerShellu 7.2 ali novejšem iz korena repozitorija. V prvem terminalu izvozi javni del lokalnega razvojnega potrdila v začasno mapo in zaženi RiskService z .NET 10. Vnesi namenski lokalni servisni žeton. [Razvojna potrdila .NET](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-dev-certs)
+Ukaze izvedi v PowerShellu 7.2 ali novejšem iz korena repozitorija. V prvem terminalu nastavi `ConnectionStrings__RiskDb` in uporabi migracijo. Nato izvozi javni del lokalnega razvojnega potrdila v začasno mapo in zaženi RiskService z .NET 10. Vnesi namenski lokalni servisni žeton. [Razvojna potrdila .NET](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-dev-certs)
 
 ```powershell
 $riskLocal = Join-Path ([System.IO.Path]::GetTempPath()) 'horica-risk-local'

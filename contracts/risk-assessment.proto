@@ -9,6 +9,7 @@ service RiskAssessmentService {
 }
 
 message EvaluateRiskRequest {
+  // Required. Claim identifiers are limited to 128 characters.
   string claim_id = 1;
   int32 analysis_round = 2;
   ClaimAmount amount = 3;
