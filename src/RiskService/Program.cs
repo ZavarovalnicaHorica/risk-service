@@ -1,7 +1,9 @@
 using RiskService.Assessment;
 
 var builder = WebApplication.CreateBuilder(args);
-builder.Services.AddGrpc();
+builder.Services.AddGrpc()
+    .AddServiceOptions<RiskAssessmentEndpoint>(options =>
+        options.Interceptors.Add<AgentAccessInterceptor>());
 
 var app = builder.Build();
 

@@ -46,29 +46,84 @@ Odziv zabeleži vsako manjkajoče ali negativno dejstvo. Tudi pri nepopolnih dok
 | --- | --- |
 | Claims | ID in `analysisRound` iz dogodka določita zahtevek in krog. Adapter pretvori že normalizirani znesek iz Claims v cele cente. |
 | PolicyService | `policyValid` in `covered` iz uspešne presoje na datum škode se preneseta v `policy.policy_valid` in `policy.covered`. Ob nedosegljivem viru dejstvi ostaneta neznani. |
-| Agent | Posreduje razpoložljiva dejstva o dokazilih. Prihodnji adapter uporabi natančno oceno in predlog obravnave. Pri `MANUAL_REVIEW`, nedoločenem predlogu ali odsotni natančni oceni posreduje primer v pregled skupaj z razlogi. |
+| Agent | Posreduje razpoložljiva dejstva o dokazilih. Pythonov odjemalec preveri natančno oceno in skladnost predloga. Agent veljaven `MANUAL_REVIEW` preslika v `REVIEW` z razlogi in izračunano oceno. Pri tehnični napaki pripravi `REVIEW` s kodo napake in brez ocene. |
 | Claims | Odločitev temelji na dogovorjenem dogodku priporočila. Pred priklopom je treba uskladiti prenos kritja, preverjenosti dokazil in verzije pravil ter obravnavo manjkajočih vrednosti. |
+
+## Servisni dostop in odjemalec
+
+RiskService sprejme klic `EvaluateRisk` prek TLS z glavo `Authorization: Bearer <servisni žeton>`. Na strežniku nastavi `RiskAccess__AgentToken`, pri Agentu pa zagotovi isto vrednost iz nastavitev okolja. Za to povezavo uporabi namenski naključno ustvarjeni žeton. Ločena okolja imajo ločene žetone. Manjkajoč ali napačen žeton in klic brez TLS vrnejo `UNAUTHENTICATED`. TLS mora segati do RiskService. [Avtentikacija gRPC](https://grpc.io/docs/guides/auth/) · [gRPC v ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/grpc/aspnetcore?view=aspnetcore-10.0)
+
+[Pythonov odjemalec](../clients/python/risk_client.py) ob vsakem klicu nastavi rok, privzeto 2 sekundi, in izvede en poskus. Kanal ponovno uporabi za več zahtev. Konstruktor sprejme drugačen pozitiven `timeout_seconds` in po potrebi javno potrdilo zaupanja vredne lokalne CA. [Roki gRPC](https://grpc.io/docs/guides/deadlines/)
+
+| Težava | `RiskReviewRequired.code` |
+| --- | --- |
+| Iztekel se je rok klica. | `RISK_TIMEOUT` |
+| Ciljni RiskService je nedosegljiv. | `RISK_UNAVAILABLE` |
+| Servisni dostop je zavrnjen. | `RISK_ACCESS_DENIED` |
+| Strežnik je zavrnil zahtevo. | `RISK_REQUEST_REJECTED` |
+| Odziv nima uporabne ali skladne ocene, razlogov ali predloga. | `RISK_INVALID_RESPONSE` |
+| Druga napaka gRPC. | `RISK_CALL_FAILED` |
+
+Pri `RiskReviewRequired` Agent posreduje `REVIEW` s kodo napake in `riskScore: null`. Če ponovni klic za isti zahtevek odpove, pri tem priporočilu počisti tudi morebitno prejšnjo oceno. Pri veljavnem odzivu prenesi vsak razlog kot niz `CODE: opis`. Claims obdrži končno odločitev.
 
 ## Lokalni primer
 
-Iz korena repozitorija zaženi RiskService z .NET 10. Primer uporablja HTTP/2 na lokalnem naslovu. [gRPC v ASP.NET Core](https://learn.microsoft.com/en-us/aspnet/core/grpc/aspnetcore?view=aspnetcore-10.0)
+Ukaze izvedi v PowerShellu 7.2 ali novejšem iz korena repozitorija. V prvem terminalu izvozi javni del lokalnega razvojnega potrdila v začasno mapo in zaženi RiskService z .NET 10. Vnesi namenski lokalni servisni žeton. [Razvojna potrdila .NET](https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-dev-certs)
 
 ```powershell
-dotnet run --project .\src\RiskService\RiskService.csproj --no-launch-profile -- --urls http://127.0.0.1:5129 --Kestrel:EndpointDefaults:Protocols=Http2
+$riskLocal = Join-Path ([System.IO.Path]::GetTempPath()) 'horica-risk-local'
+New-Item -ItemType Directory -Force -Path $riskLocal | Out-Null
+dotnet dev-certs https --export-path "$riskLocal\localhost.pem" --format PEM
+$env:ASPNETCORE_ENVIRONMENT = 'Development'
+$env:RiskAccess__AgentToken = Read-Host -MaskInput 'Lokalni servisni žeton Agenta'
+dotnet run --project .\src\RiskService\RiskService.csproj --no-launch-profile -- --urls https://localhost:7262
 ```
 
-V drugem terminalu iz korena repozitorija pokliči gRPC s `grpcurl`. Povezavo vzpostavi s pomočjo iste pogodbe `.proto`. [Namestitev in uporaba grpcurl](https://github.com/fullstorydev/grpcurl#usage)
+V drugem terminalu pripravi Python 3.10 ali novejši in generiraj odjemalski datoteki iz iste pogodbe. Navodilo ustvari okolje in generirane datoteke v začasni mapi. [Generiranje odjemalca gRPC za Python](https://grpc.io/docs/languages/python/quickstart/)
+
+```powershell
+$riskLocal = Join-Path ([System.IO.Path]::GetTempPath()) 'horica-risk-local'
+python -m venv "$riskLocal\venv"
+$riskPython = Join-Path $riskLocal 'venv\Scripts\python.exe'
+& $riskPython -m pip install -r .\clients\python\requirements.txt
+$generated = (New-Item -ItemType Directory -Force -Path "$riskLocal\generated").FullName
+& $riskPython -m grpc_tools.protoc -I .\contracts "--python_out=$generated" "--grpc_python_out=$generated" .\contracts\risk-assessment.proto
+$env:PYTHONPATH = (Resolve-Path .\clients\python).Path + [System.IO.Path]::PathSeparator + $generated
+$env:RISK_AGENT_TOKEN = Read-Host -MaskInput 'Isti lokalni servisni žeton'
+$env:RISK_TEST_CA = Join-Path $riskLocal 'localhost.pem'
+```
+
+V istem terminalu pošlji vzorčni zahtevek s popolnimi in še nepreverjenimi dokazili.
 
 ```powershell
 @'
-{
-  "claimId": "RISK-LOCAL-001",
-  "analysisRound": 1,
-  "amount": {"amountMinorUnits": "12000", "currencyCode": "EUR"},
-  "policy": {"policyValid": true, "covered": true},
-  "evidence": {"evidencePresent": true, "documentsComplete": true, "evidenceVerified": false}
-}
-'@ | grpcurl -plaintext -import-path contracts -proto risk-assessment.proto -d '@' 127.0.0.1:5129 horica.risk.v1.RiskAssessmentService/EvaluateRisk
+import os
+from pathlib import Path
+from google.protobuf.json_format import MessageToJson
+import risk_assessment_pb2 as contract
+from risk_client import RiskGrpcClient, RiskReviewRequired
+
+client = RiskGrpcClient(
+    "localhost:7262",
+    os.environ["RISK_AGENT_TOKEN"],
+    root_certificates=Path(os.environ["RISK_TEST_CA"]).read_bytes(),
+)
+try:
+    request = contract.EvaluateRiskRequest(
+        claim_id="RISK-LOCAL-001",
+        analysis_round=1,
+        amount=contract.ClaimAmount(amount_minor_units=12000, currency_code="EUR"),
+        policy=contract.PolicyFacts(policy_valid=True, covered=True),
+        evidence=contract.EvidenceFacts(
+            evidence_present=True, documents_complete=True, evidence_verified=False
+        ),
+    )
+    print(MessageToJson(client.evaluate(request)))
+except RiskReviewRequired as error:
+    print("REVIEW", error.code)
+finally:
+    client.close()
+'@ | & $riskPython -
 ```
 
 Pričakovani odgovor za popolna in še nepreverjena dokazila.
