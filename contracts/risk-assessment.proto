@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package horica.risk.v1;
+
+option csharp_namespace = "Horica.Risk.V1";
+
+service RiskAssessmentService {
+  rpc EvaluateRisk(EvaluateRiskRequest) returns (EvaluateRiskResponse);
+}
+
+message EvaluateRiskRequest {
+  // Required. Claim identifiers are limited to 128 characters.
+  string claim_id = 1;
+  int32 analysis_round = 2;
+  ClaimAmount amount = 3;
+  PolicyFacts policy = 4;
+  EvidenceFacts evidence = 5;
+}
+
+message ClaimAmount {
+  // Required and positive. EUR amounts are whole cents, with no rounding here.
+  optional int64 amount_minor_units = 1;
+  string currency_code = 2;
+}
+
+message PolicyFacts {
+  // Both facts refer to the date of the incident.
+  optional bool policy_valid = 1;
+  optional bool covered = 2;
+}
+
+message EvidenceFacts {
+  // All three facts refer to the required evidence for this analysis round.
+  optional bool evidence_present = 1;
+  optional bool documents_complete = 2;
+  optional bool evidence_verified = 3;
+}
+
+enum RiskRecommendation {
+  RISK_RECOMMENDATION_UNSPECIFIED = 0;
+  RISK_RECOMMENDATION_AUTO_ELIGIBLE = 1;
+  RISK_RECOMMENDATION_MANUAL_REVIEW = 2;
+}
+
+message RiskReason {
+  string code = 1;
+  string description = 2;
+}
+
+message EvaluateRiskResponse {
+  // A finite value in [0, 1] when an assessment is available.
+  optional double score = 1;
+  repeated RiskReason reasons = 2;
+  PolicyFacts policy = 3;
+  EvidenceFacts evidence = 4;
+  // Present for a calculated score.
+  optional string rules_version = 5;
+  // Advisory only. Claims owns the decision on the claim.
+  optional bool auto_eligible = 6;
+  // Exact score in hundredths, from 0 to 100. Absence means no exact score.
+  optional uint32 score_hundredths = 7;
+  // Advisory only. An unspecified recommendation conveys no approval.
+  RiskRecommendation recommendation = 8;
+}
