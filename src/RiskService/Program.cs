@@ -16,6 +16,14 @@ builder.Services.AddGrpc()
 
 var app = builder.Build();
 
+// Database:Migrate=true applies the EF Core migrations at startup (local Docker Compose).
+// Without it the migration is a separate deployment step (dotnet ef database update).
+if (app.Configuration.GetValue("Database:Migrate", false))
+{
+    using var scope = app.Services.CreateScope();
+    await scope.ServiceProvider.GetRequiredService<RiskDbContext>().Database.MigrateAsync();
+}
+
 app.MapGet("/", () => "Hello World!");
 app.MapGrpcService<RiskAssessmentEndpoint>();
 
