@@ -1,0 +1,32 @@
+name: risk-service
+
+replicaCount: 1
+
+image:
+  repository: risk-service
+  tag: dev
+  pullPolicy: IfNotPresent
+
+port: 7262
+
+database:
+  # Provision this secret in the staging namespace with key DB_CONNECTION_STRING.
+  secretName: db-risk
+
+access:
+  # Use the same staging-only bearer token in the risk-service and agent-service deployments.
+  secretName: risk-service-access
+  secretKey: AGENT_TOKEN
+
+tls:
+  # The TLS certificate must include risk-service.staging.svc.cluster.local as a DNS SAN.
+  secretName: risk-service-tls
+  certificateKey: tls.crt
+  privateKeyKey: tls.key
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    memory: 256Mi
